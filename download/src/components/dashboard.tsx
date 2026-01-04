@@ -1,4 +1,3 @@
-// src/components/dashboard.tsx
 "use client";
 
 import {
@@ -59,21 +58,16 @@ export function Dashboard() {
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-
       <SidebarInset>
         <div 
           className="h-[38px] w-full shrink-0 bg-transparent"
-          // If this is for Electron, you usually want this:
-          style={{ WebkitAppRegion: "drag" } as React.CSSProperties} 
         />
-
-        {/* Header (Optional, if you have one below the frame) */}
         <header className="flex items-center gap-2 px-4 pb-4 md:px-6 md:pb-6 shrink-0">
-           {/* ... Header Items ... */}
+          <SidebarTrigger className="md:hidden" />
+           <h1 className="text-2xl font-semibold grow md:hidden">
+              Watchtower
+            </h1>
         </header>
-
-        {/* Scrollable Content */}
-        {/* flex-1 calculates: 100vh - 38px (frame) - HeaderHeight */}
         <div className="flex-1 overflow-y-auto px-4 md:px-6 pb-6">
           <WatchlistContent />
         </div>

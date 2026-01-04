@@ -149,8 +149,10 @@ export function WatchlistTable({
               <TableRow 
                 key={item.id}
                 onClick={(e) => handleRowClick(virtualItem.index, item.id, e)}
-                // ✅ FIX 3: Ensure Body Row matches Header (Flex + 100% width)
-                className="absolute w-full flex items-center cursor-pointer box-border"
+                className={cn(
+                  "absolute w-full hover:bg-muted/50 flex items-center",
+                  "transition-transform duration-300 ease-in-out"
+                )}
                 data-state={isSelected ? "selected" : ""}
                 style={{
                   height: `${virtualItem.size}px`,
@@ -165,21 +167,33 @@ export function WatchlistTable({
                   />
                 </TableCell>
                 
-                {/* ✅ FIX 4: Use exactly the same widths as the header */}
-                <TableCell className="w-[25%] p-2 flex-shrink-0">
-                  <div className="font-medium">{item.trading_symbol}</div>
-                  <div className="text-sm text-muted-foreground">{item.underlying_symbol}</div>
+                {/* --- TRUNCATION APPLIED BELOW --- */}
+                <TableCell className="w-[25%] p-2 flex-shrink-0 overflow-hidden">
+                  {/* Add truncate to the text divs */}
+                  <div className="font-medium truncate" title={item.trading_symbol}>
+                    {item.trading_symbol}
+                  </div>
+                  <div className="text-sm text-muted-foreground truncate" title={item.underlying_symbol}>
+                    {item.underlying_symbol}
+                  </div>
                 </TableCell>
                 
-                <TableCell className="w-[15%] p-2 flex-shrink-0">{item.name}</TableCell>
+                {/* Add truncate directly to the cell content if it's just text */}
+                <TableCell className="w-[15%] p-2 flex-shrink-0 truncate" title={item.name}>
+                    {item.name}
+                </TableCell>
                 
-                <TableCell className="w-[15%] p-2 flex-shrink-0">{formatCurrency(item.strike_price)}</TableCell>
+                <TableCell className="w-[15%] p-2 flex-shrink-0 truncate">
+                    {formatCurrency(item.strike_price)}
+                </TableCell>
                 
                 <TableCell className="w-[20%] p-2 flex-shrink-0 truncate" title={item.instrument_key}>
                     {item.instrument_key}
                 </TableCell>
                 
-                <TableCell className="w-[10%] p-2 flex-shrink-0">{formatDate(item.expiry)}</TableCell>
+                <TableCell className="w-[10%] p-2 flex-shrink-0 truncate">
+                    {formatDate(item.expiry)}
+                </TableCell>
                 
                 <TableCell className="text-right w-[10%] p-2 flex-shrink-0 flex justify-end pr-4">
                     <ItemActions item={item} />
