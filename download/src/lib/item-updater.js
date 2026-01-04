@@ -35,7 +35,7 @@ async function fetchAndDecompressItems() {
       minimum_lot: item.minimum_lot || item.lot_size || 1,
       trading_symbol: item.trading_symbol || `SYMBOL-${index}`,
       strike_price: item.strike_price || 0,
-      expiry: item.expiry ? new Date(item.expiry).toISOString() : null,
+      expiry: item.expiry ? new Date(item.expiry).toISOString().slice(0, 10) : null,
       dateAdded: new Date().toISOString(),
       expiry_int: item.expiry ? item.expiry : 0,
 

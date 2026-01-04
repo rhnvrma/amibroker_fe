@@ -8,10 +8,9 @@ const { fetchAndDecompressItems } = require("./src/lib/item-updater");
 const fs = require('fs');
 const { convertToCSV } = require("./src/lib/csv-utils");
 const {convertToJson}=require("./src/lib/json_utils");
-const winax = require('winax');
 const { getTradingSymbol } = require('./backend_utils/symbolhelper');
 const { sendToPipe } = require("./backend_utils/pipe_send");
-const {  fetchAndStoreData } = require("./backend_utils/historical_data");
+const { fetchAndStoreData, fetchAndStoreDataIntraday } = require("./backend_utils/worker_sql_fetcher");
 const log = require('electron-log');
 
 // --- SETUP ELECTRON-LOG ---
@@ -167,16 +166,6 @@ ipcMain.handle("export-watchlist-json",async  (event, { watchlist, filename }) =
   let ab;
   try {
     store.set('last-active-watchlist', watchlist);
-    // --- Part 1: Interact with the COM object using winax ---
-    console.log("Connecting to Broker.Application...");
-    ab = new winax.Object("Broker.Application", { activate: true });
-    console.log("Successfully created a new instance.");
-
-    console.log("Successfully connected. Processing watchlist...");
-
-    // Assuming 'watchlist' is an array of objects, e.g., [{ trading_symbol: 'RELIANCE' }, ...]
-    // If it's just an array of strings, use 'symbol' directly.
-    // console.log(watchlist);
     
     watchlist['items'].forEach(item => {
 
@@ -185,8 +174,6 @@ ipcMain.handle("export-watchlist-json",async  (event, { watchlist, filename }) =
     });
     
     console.log("Finished processing watchlist with COM object.");
-    
-    // --- Part 2: Your existing logic to save the file ---
     const jsonData = convertToJson(watchlist);
     const credentials = store.get('credentials');
     const exportPath = credentials && credentials.rootFolder ? credentials.rootFolder : app.getPath('desktop');
@@ -199,18 +186,11 @@ ipcMain.handle("export-watchlist-json",async  (event, { watchlist, filename }) =
       
       // Call the main function with the list of items and the root path.
       await fetchAndStoreData(watchlist['items'], backfillPath);
+      await fetchAndStoreDataIntraday(watchlist['items'], backfillPath);
     } catch (error) {
       console.log('error', `An unexpected top-level error occurred: ${error.stack}`);
     }
-    watchlist['items'].forEach(item => {
 
-      if (item.trading_symbol) {
-        console.log(`Adding symbol: ${item.trading_symbol}`);
-        let stk = ab.Stocks.Add(item.trading_symbol);
-        stk.FullName = item.trading_symbol.replace(/\s+/g,'');
-      } 
-    });
-    ab.SaveDatabase()
     fs.writeFileSync(filePath, jsonData);
     sendToPipe("MyTestPipe", "Final");
     console.log(`Watchlist successfully saved to ${filePath}`);
@@ -221,19 +201,7 @@ ipcMain.handle("export-watchlist-json",async  (event, { watchlist, filename }) =
     console.error("An error occurred during watchlist processing:", error);
     return { success: false, error: error.message };
   }
-  finally {
-    // --- Release COM object properly ---
-    if (ab) {
-      try {
-      // Release the main COM object and any other related COM objects
-      // that you have created.
-      winax.release(ab);
-      console.log("Released COM object Broker.Application");
-    } catch (releaseErr) {
-      console.warn("Failed to release COM object cleanly:", releaseErr);
-    }
-    }
-  }
+
 });
 // Window Controls
 ipcMain.on('minimize-window', () => {
@@ -300,7 +268,7 @@ app.on("before-quit", async (event) => {
         
         // 4. Execute the backfill operation
         console.log(`Starting backfill for ${watchlist.items.length} items...`);
-        await fetchAndStoreData(watchlist.items, backfillPath);
+        await fetchAndStoreDataIntraday(watchlist.items, backfillPath);
         console.log("Background data backfill finished successfully.");
 
     } catch (error) {

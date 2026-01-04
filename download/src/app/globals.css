@@ -201,7 +201,3 @@ body {
 #close-btn { background-color: #ff5f57; }
 #minimize-btn { background-color: #ffbd2e; }
 #maximize-btn { background-color: #28c940; }
-.content-area {
-  /* This pushes the content down by the exact height of your title bar */
-  padding-top: 38px;
-}
