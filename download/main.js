@@ -102,6 +102,40 @@ ipcMain.handle("refresh-items", async () => {
     return await fetchAndDecompressItems();
 });
 
+ipcMain.handle("download-intraday", async (event, { watchlist }) => {
+  try {
+    console.log("Starting Intraday Download...");
+
+    if (!watchlist || !watchlist.items || watchlist.items.length === 0) {
+      throw new Error("Watchlist is empty.");
+    }
+
+    const credentials = store.get('credentials');
+    if (!credentials || !credentials.rootFolder) {
+      throw new Error("Root folder not configured in credentials.");
+    }
+    const backfillPath = path.join(credentials.rootFolder, "data_backfill");
+
+    // Clone and prepare items with trading symbols
+    const itemsToProcess = JSON.parse(JSON.stringify(watchlist.items));
+    itemsToProcess.forEach(item => {
+      item.trading_symbol = getTradingSymbol(item);      
+    });
+
+    // Create directory if it doesn't exist
+    fs.mkdirSync(backfillPath, { recursive: true });
+    
+    // Trigger the fetcher
+    await fetchAndStoreDataIntraday(itemsToProcess, backfillPath);
+
+    return { success: true };
+
+  } catch (error) {
+    console.error("Intraday download failed:", error);
+    return { success: false, error: error.message };
+  }
+});
+
 ipcMain.handle("clear-store", () => {
   store.clear();
   return { success: true, message: "Credentials cleared." };

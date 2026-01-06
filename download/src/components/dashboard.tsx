@@ -17,13 +17,13 @@ import {
   SidebarMenuItem,
   SidebarMenuButton,
 } from "./ui/sidebar";
-import { KeyRound, RefreshCw } from "lucide-react";
+import { KeyRound, RefreshCw,HardDriveDownload  } from "lucide-react";
 import { useWatchlist } from "@/contexts/watchlist-context";
 import { useLoginDialog } from "@/contexts/login-dialog-context";
 import { isElectron } from "@/lib/utils";
 
 export function Dashboard() {
-  const { refreshItems } = useWatchlist();
+  const { refreshItems, downloadIntraday } = useWatchlist();
   const { openLoginDialog } = useLoginDialog();
 
   return (
@@ -40,6 +40,12 @@ export function Dashboard() {
         </SidebarContent>
         <SidebarFooter>
           <SidebarMenu>
+            <SidebarMenuItem>
+               <SidebarMenuButton className="w-full" onClick={downloadIntraday}>
+                <HardDriveDownload />
+                Intraday Store
+              </SidebarMenuButton>
+            </SidebarMenuItem>
             <SidebarMenuItem>
                <SidebarMenuButton className="w-full" onClick={() => refreshItems(true)}>
                 <RefreshCw />

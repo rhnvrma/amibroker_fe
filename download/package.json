@@ -1,6 +1,6 @@
 {
   "name": "nextn",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "A modern Watchlist Manager",
   "author": "Rohan Verma",
@@ -19,8 +19,7 @@
     "productName": "Watchtower",
     "win": {
       "target": "nsis",
-      "icon": "build/icon2.ico",
-      "requestedExecutionLevel": "requireAdministrator"
+      "icon": "build/icon2.ico"
     },
     "nsis": {
       "oneClick": false,

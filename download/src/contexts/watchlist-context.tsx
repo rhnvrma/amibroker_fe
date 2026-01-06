@@ -35,7 +35,8 @@ interface WatchlistContextType {
   refreshItems: (showToast?: boolean) => Promise<void>;
   availableItems: Omit<WatchlistItem, "id" | "dateAdded">[];
   exportDefaultWatchlistJson: () => void;
-  instrumentData: PreprocessedData; // Add the preprocessed data here
+  instrumentData: PreprocessedData;
+  downloadIntraday: () => Promise<void>;
 }
 
 const WatchlistContext = createContext<WatchlistContextType | null>(null);
@@ -326,6 +327,44 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
       });
     }
   };
+  const downloadIntraday = async () => {
+    if (!activeWatchlist) {
+      toast({
+        variant: "destructive",
+        title: "No Watchlist Selected",
+        description: "Please select a watchlist first.",
+      });
+      return;
+    }
+
+    // 1. Show "Started" Toast immediately
+    toast({
+      title: "Download Started",
+      description: `Fetching intraday data for ${activeWatchlist.name}...`,
+    });
+
+    try {
+      // 2. Call Electron process
+      const result = await window.electron.downloadIntraday({ 
+        watchlist: activeWatchlist 
+      });
+
+      if (result.success) {
+        toast({
+          title: "Download Complete",
+          description: "Intraday data has been saved successfully.",
+        });
+      } else {
+        throw new Error(result.error);
+      }
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Download Failed",
+        description: (error as Error).message,
+      });
+    }
+  };
 
   return (
     <WatchlistContext.Provider
@@ -347,7 +386,8 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
         refreshItems,
         availableItems,
         exportDefaultWatchlistJson,
-        instrumentData, // Expose the preprocessed data
+        instrumentData, 
+        downloadIntraday,
       }}
     >
       {children}

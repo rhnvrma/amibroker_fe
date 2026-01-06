@@ -7,7 +7,7 @@ const path = require('path');
 // --- Configuration ---
 const DB_FILE_NAME = 'market_data.db';
 const API_BASE_URL = "https://api.upstox.com/v3/historical-candle";
-const GLOBAL_START_DATE = new Date("2024-01-01"); // Stop going back if we hit this
+const GLOBAL_START_DATE = subDays(format(new Date(), 'yyyy-MM-dd',180)); 
 const CHUNK_SIZE_DAYS = 28
 const CONCURRENT_REQUESTS = 100; 
 const FLUSH_THRESHOLD = 100000;
