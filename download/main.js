@@ -27,6 +27,7 @@ let mainWindow;
 let loadingWindow;
 let isQuitting = false; // Add this flag
 
+
 function createLoadingScreen() {
   loadingWindow = new BrowserWindow({
     width: 400,
@@ -43,6 +44,17 @@ function createLoadingScreen() {
     loadingWindow.show();
   });
 }
+ipcMain.on('show-loading', () => {
+  if (!loadingWindow) {
+    createLoadingScreen();
+  }
+});
+
+ipcMain.on('hide-loading', () => {
+  if (loadingWindow) {
+    loadingWindow.close();
+  }
+});
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -197,7 +209,7 @@ ipcMain.handle('save-credentials', async (event, credentials) => {
   }
 });
 ipcMain.handle("export-watchlist-json",async  (event, { watchlist, filename }) => {
-  let ab;
+ 
   try {
     store.set('last-active-watchlist', watchlist);
     

@@ -15,5 +15,7 @@ contextBridge.exposeInMainWorld("electron", {
   minimizeWindow: () => ipcRenderer.send('minimize-window'),
   maximizeWindow: () => ipcRenderer.send('maximize-window'),
   closeWindow: () => ipcRenderer.send('close-window'),
-  downloadIntraday: (payload) => ipcRenderer.invoke("download-intraday", payload)
+  downloadIntraday: (payload) => ipcRenderer.invoke("download-intraday", payload),
+  showLoading: () => ipcRenderer.send('show-loading'),
+  hideLoading: () => ipcRenderer.send('hide-loading')
 });

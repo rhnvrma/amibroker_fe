@@ -28,7 +28,7 @@ export function WatchlistHeader({
   selectedItemIds,
   setSelectedItemIds,
 }: WatchlistHeaderProps) {
-  const { deleteItems } = useWatchlist();
+  const { deleteItems, exportDefaultWatchlistJson } = useWatchlist();
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isFinalizeDialogOpen, setIsFinalizeDialogOpen] = useState(false);
 
@@ -39,7 +39,26 @@ export function WatchlistHeader({
   }
 
   const numSelected = selectedItemIds.length;
-
+  const handleFinalize = async () => {
+    // 1. Show Loading Screen
+    window.electron.showLoading();
+    
+    try {
+      // 2. Run the heavy export task
+      const success = await exportDefaultWatchlistJson();
+      
+      if (success) {
+        // 3. Save access token if export was successful
+        await window.electron.saveAccessToken();
+        
+        // 4. Show the Finalized Alert
+        setIsFinalizeDialogOpen(true);
+      }
+    } finally {
+      // 5. Always hide the loading screen when done
+      window.electron.hideLoading();
+    }
+  };
   return (
     <>
       <div className="flex flex-col md:flex-row md:items-center gap-4">
@@ -67,7 +86,7 @@ export function WatchlistHeader({
             </AddItemDialog>
           )}
 
-          <Button variant="default" onClick={() => setIsFinalizeDialogOpen(true)}>
+          <Button variant="default" onClick={handleFinalize}>
               <CheckCircle className="mr-2 h-4 w-4" /> Finalize
           </Button>
         </div>
