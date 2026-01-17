@@ -8,34 +8,25 @@ const { fetchAndDecompressItems } = require("./src/lib/item-updater");
 const fs = require('fs');
 const { convertToCSV } = require("./src/lib/csv-utils");
 const {convertToJson}=require("./src/lib/json_utils");
-const winax = require('winax');
 const { getTradingSymbol } = require('./backend_utils/symbolhelper');
 const { sendToPipe } = require("./backend_utils/pipe_send");
-const {  fetchAndStoreData } = require("./backend_utils/historical_data");
+const { fetchAndStoreData, fetchAndStoreDataIntraday } = require("./backend_utils/worker_sql_fetcher");
+const log = require('electron-log');
 
+// --- SETUP ELECTRON-LOG ---
+// This overrides the default console.log behavior
+// Now, any console.log statements in your main process will be written to a file.
+console.log = log.log;
+console.error = log.error;
+console.warn = log.warn;
+console.info = log.info;
 const store = new Store();
 const isDev = process.env.NODE_ENV === 'development';
 
 let mainWindow;
 let loadingWindow;
 let isQuitting = false; // Add this flag
-const gotTheLock = app.requestSingleInstanceLock();
 
-if (!gotTheLock) {
-  // If we don't get the lock, another instance is already running.
-  // Quit this new instance.
-  app.quit();
-} else {
-  // If we get the lock, this is the primary instance.
-  // Set up a listener for when another instance is launched.
-  app.on('second-instance', (event, commandLine, workingDirectory) => {
-    // Someone tried to run a second instance, we should focus our window.
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
-}
 
 function createLoadingScreen() {
   loadingWindow = new BrowserWindow({
@@ -53,6 +44,17 @@ function createLoadingScreen() {
     loadingWindow.show();
   });
 }
+ipcMain.on('show-loading', () => {
+  if (!loadingWindow) {
+    createLoadingScreen();
+  }
+});
+
+ipcMain.on('hide-loading', () => {
+  if (loadingWindow) {
+    loadingWindow.close();
+  }
+});
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -110,6 +112,40 @@ ipcMain.handle("get-credentials", () => {
 
 ipcMain.handle("refresh-items", async () => {
     return await fetchAndDecompressItems();
+});
+
+ipcMain.handle("download-intraday", async (event, { watchlist }) => {
+  try {
+    console.log("Starting Intraday Download...");
+
+    if (!watchlist || !watchlist.items || watchlist.items.length === 0) {
+      throw new Error("Watchlist is empty.");
+    }
+
+    const credentials = store.get('credentials');
+    if (!credentials || !credentials.rootFolder) {
+      throw new Error("Root folder not configured in credentials.");
+    }
+    const backfillPath = path.join(credentials.rootFolder, "data_backfill");
+
+    // Clone and prepare items with trading symbols
+    const itemsToProcess = JSON.parse(JSON.stringify(watchlist.items));
+    itemsToProcess.forEach(item => {
+      item.trading_symbol = getTradingSymbol(item);      
+    });
+
+    // Create directory if it doesn't exist
+    fs.mkdirSync(backfillPath, { recursive: true });
+    
+    // Trigger the fetcher
+    await fetchAndStoreDataIntraday(itemsToProcess, backfillPath);
+
+    return { success: true };
+
+  } catch (error) {
+    console.error("Intraday download failed:", error);
+    return { success: false, error: error.message };
+  }
 });
 
 ipcMain.handle("clear-store", () => {
@@ -173,77 +209,45 @@ ipcMain.handle('save-credentials', async (event, credentials) => {
   }
 });
 ipcMain.handle("export-watchlist-json",async  (event, { watchlist, filename }) => {
-  let ab;
+ 
   try {
-    // --- Part 1: Interact with the COM object using winax ---
-    console.log("Connecting to Broker.Application...");
-    // Use a try/catch specifically for the COM object in case it's not available
-    try {
-        ab = new winax.Object("Broker.Application");
-    } catch (comError) {
-        console.error("Failed to create COM object 'Broker.Application'. Is the software installed and running?", comError);
-        throw new Error("Could not connect to Broker.Application. Please ensure it is installed.");
-    }
-
-    console.log("Successfully connected. Processing watchlist...");
-
-    // Assuming 'watchlist' is an array of objects, e.g., [{ trading_symbol: 'RELIANCE' }, ...]
-    // If it's just an array of strings, use 'symbol' directly.
-    // console.log(watchlist);
+    store.set('last-active-watchlist', watchlist);
     
     watchlist['items'].forEach(item => {
 
       const symbol = getTradingSymbol(item);
-
-      if (symbol) {
-        console.log(`Adding symbol: ${symbol}`);
-        let stk = ab.Stocks.Add(symbol);
-        stk.FullName = item.trading_symbol.replace(/\s+/g,'');
-        item.trading_symbol=symbol;
-      } 
+      item.trading_symbol=symbol;      
     });
-
+    
     console.log("Finished processing watchlist with COM object.");
-
-    // --- Part 2: Your existing logic to save the file ---
     const jsonData = convertToJson(watchlist);
     const credentials = store.get('credentials');
     const exportPath = credentials && credentials.rootFolder ? credentials.rootFolder : app.getPath('desktop');
     const filePath = path.join(exportPath, filename);
     const backfillPath = path.join(exportPath, "data_backfill");
     try {
-        // Ensure the root data directory exists before starting
-        fs.mkdirSync(backfillPath, { recursive: true });
-        console.log('info', `Data will be saved in '${backfillPath}' directory.`);
-        
-        // Call the main function with the list of items and the root path.
-        await fetchAndStoreData(watchlist['items'], backfillPath);
+      // Ensure the root data directory exists before starting
+      fs.mkdirSync(backfillPath, { recursive: true });
+      console.log('info', `Data will be saved in '${backfillPath}' directory.`);
+      
+      // Call the main function with the list of items and the root path.
+      await fetchAndStoreData(watchlist['items'], backfillPath);
+      await fetchAndStoreDataIntraday(watchlist['items'], backfillPath);
     } catch (error) {
-        console.log('error', `An unexpected top-level error occurred: ${error.stack}`);
+      console.log('error', `An unexpected top-level error occurred: ${error.stack}`);
     }
+
     fs.writeFileSync(filePath, jsonData);
     sendToPipe("MyTestPipe", "Final");
     console.log(`Watchlist successfully saved to ${filePath}`);
     // --- Part 3: Return success ---
     return { success: true, path: filePath, message: 'Watchlist processed and exported successfully.' };
-
+    
   } catch (error) {
     console.error("An error occurred during watchlist processing:", error);
     return { success: false, error: error.message };
   }
-  finally {
-    // --- Release COM object properly ---
-    if (ab) {
-      try {
-      // Release the main COM object and any other related COM objects
-      // that you have created.
-      winax.release(ab);
-      console.log("Released COM object Broker.Application");
-    } catch (releaseErr) {
-      console.warn("Failed to release COM object cleanly:", releaseErr);
-    }
-    }
-  }
+
 });
 // Window Controls
 ipcMain.on('minimize-window', () => {
@@ -271,45 +275,52 @@ app.whenReady().then(() => {
   createLoadingScreen(); // Call the acreen first
   createWindow();
 });
-
-// MODIFIED 'before-quit' event handler
-app.on("before-quit", (event) => {
-  if (isQuitting) {
-    return;
-  }
-  event.preventDefault();
-  isQuitting = true;
-  
-  console.log("Closing all windows...");
-  BrowserWindow.getAllWindows().forEach(window => window.destroy());
-
-  // Use setTimeout to allow window 'destroy' events to process before starting the task
-  setTimeout(() => {
-    console.log("Starting background cleanup task...");
-    
-    const itemsToProcess = Array.from({ length: 1 }, (_, i) => i + 1);
-    const totalItems = itemsToProcess.length;
-    let processedCount = 0;
-
-    function processBatchInBackground() {
-      const batchSize = 10;
-      let itemsInBatch = 0;
-      while (processedCount < totalItems && itemsInBatch < batchSize) {
-        // Your actual processing logic for an item goes here
-        console.log(`Processing item ${processedCount + 1} in the background...`);
-        processedCount++;
-        itemsInBatch++;
-      }
-
-      if (processedCount < totalItems) {
-        process.nextTick(processBatchInBackground);
-      } else {
-        console.log("Background cleanup finished. Quitting app.");
-        app.exit();
-      }
+app.on("before-quit", async (event) => {
+    if (isQuitting) {
+        return;
     }
-    
-    // Start the first batch
-    processBatchInBackground();
-  }, 100); // A 100ms delay should be sufficient
+    event.preventDefault(); // Prevent the app from quitting immediately
+    isQuitting = true;
+
+    console.log("Preparing to quit. Starting background data backfill...");
+
+    // Close all windows to give a visual indication that the app is closing
+    BrowserWindow.getAllWindows().forEach(window => window.destroy());
+
+    try {
+        // 1. Retrieve the last known watchlist and credentials from the store
+        const watchlist = store.get('last-active-watchlist');
+        const credentials = store.get('credentials');
+
+        // 2. Check if we have the necessary data to proceed
+        if (!watchlist || !watchlist.items || watchlist.items.length === 0) {
+            console.log("No watchlist found or watchlist is empty. Skipping backfill.");
+            app.quit(); // Exit without doing anything
+            return;
+        }
+
+        if (!credentials || !credentials.rootFolder) {
+            console.error("Root folder not configured in credentials. Cannot perform backfill.");
+            app.quit(); // Exit if config is missing
+            return;
+        }
+
+        // 3. Construct the path for backfill data
+        const backfillPath = path.join(credentials.rootFolder, "data_backfill");
+        
+        // Ensure the directory exists
+        fs.mkdirSync(backfillPath, { recursive: true });
+        console.log(`Data backfill will be saved in '${backfillPath}' directory.`);
+        
+        // 4. Execute the backfill operation
+        console.log(`Starting backfill for ${watchlist.items.length} items...`);
+        await fetchAndStoreDataIntraday(watchlist.items, backfillPath);
+        console.log("Background data backfill finished successfully.");
+
+    } catch (error) {
+        console.error('An error occurred during the pre-quit backfill process:', error.stack);
+    } finally {
+        console.log("Exiting application.");
+        app.quit(); // Force the app to quit now
+    }
 });

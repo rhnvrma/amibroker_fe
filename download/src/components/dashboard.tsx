@@ -1,4 +1,3 @@
-// src/components/dashboard.tsx
 "use client";
 
 import {
@@ -18,13 +17,13 @@ import {
   SidebarMenuItem,
   SidebarMenuButton,
 } from "./ui/sidebar";
-import { KeyRound, RefreshCw } from "lucide-react";
+import { KeyRound, RefreshCw,HardDriveDownload  } from "lucide-react";
 import { useWatchlist } from "@/contexts/watchlist-context";
 import { useLoginDialog } from "@/contexts/login-dialog-context";
 import { isElectron } from "@/lib/utils";
 
 export function Dashboard() {
-  const { refreshItems } = useWatchlist();
+  const { refreshItems, downloadIntraday } = useWatchlist();
   const { openLoginDialog } = useLoginDialog();
 
   return (
@@ -41,6 +40,12 @@ export function Dashboard() {
         </SidebarContent>
         <SidebarFooter>
           <SidebarMenu>
+            <SidebarMenuItem>
+               <SidebarMenuButton className="w-full" onClick={downloadIntraday}>
+                <HardDriveDownload />
+                Intraday Store
+              </SidebarMenuButton>
+            </SidebarMenuItem>
             <SidebarMenuItem>
                <SidebarMenuButton className="w-full" onClick={() => refreshItems(true)}>
                 <RefreshCw />
@@ -60,15 +65,19 @@ export function Dashboard() {
         </SidebarFooter>
       </Sidebar>
       <SidebarInset>
-        <div className="p-4 md:p-6">
-          <div className="flex items-center gap-2 mb-4">
-            <SidebarTrigger className="md:hidden" />
-            <h1 className="text-2xl font-semibold grow md:hidden">
+        <div 
+          className="h-[38px] w-full shrink-0 bg-transparent"
+        />
+        <header className="flex items-center gap-2 px-4 pb-4 md:px-6 md:pb-6 shrink-0">
+          <SidebarTrigger className="md:hidden" />
+           <h1 className="text-2xl font-semibold grow md:hidden">
               Watchtower
             </h1>
-          </div>
+        </header>
+        <div className="flex-1 overflow-y-auto px-4 md:px-6 pb-6">
           <WatchlistContent />
         </div>
+
       </SidebarInset>
     </SidebarProvider>
   );

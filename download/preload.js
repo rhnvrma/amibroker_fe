@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("electron", {
+  isElectron: true,
   send: (channel, data) => ipcRenderer.send(channel, data),
   login: (credentials) => ipcRenderer.invoke("login", credentials),
   getCredentials: () => ipcRenderer.invoke("get-credentials"),
@@ -13,5 +14,8 @@ contextBridge.exposeInMainWorld("electron", {
   exportWatchlistJson: (watchlist, filename) => ipcRenderer.invoke("export-watchlist-json", { watchlist, filename }),
   minimizeWindow: () => ipcRenderer.send('minimize-window'),
   maximizeWindow: () => ipcRenderer.send('maximize-window'),
-  closeWindow: () => ipcRenderer.send('close-window')
+  closeWindow: () => ipcRenderer.send('close-window'),
+  downloadIntraday: (payload) => ipcRenderer.invoke("download-intraday", payload),
+  showLoading: () => ipcRenderer.send('show-loading'),
+  hideLoading: () => ipcRenderer.send('hide-loading')
 });

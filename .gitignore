@@ -142,3 +142,7 @@ download/newtoken.py
 download/historical_data/NSE_FO_49907_1minutes.csv
 download/historical_data/NSE_INDEX_Nifty Bank_1minutes.csv
 download/__pycache__/MarketDataFeedV3_pb2.cpython-312.pyc
+download/backend_utils/market_data.db
+download/backend_utils/market_data.db-shm
+download/backend_utils/market_data.db-wal
+dist_64/win-ia32-unpacked/resources/app.asar

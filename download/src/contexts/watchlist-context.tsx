@@ -34,8 +34,9 @@ interface WatchlistContextType {
   exportWatchlist: () => void;
   refreshItems: (showToast?: boolean) => Promise<void>;
   availableItems: Omit<WatchlistItem, "id" | "dateAdded">[];
-  exportDefaultWatchlistJson: () => void;
-  instrumentData: PreprocessedData; // Add the preprocessed data here
+  exportDefaultWatchlistJson: () => Promise<boolean>;
+  instrumentData: PreprocessedData;
+  downloadIntraday: () => Promise<void>;
 }
 
 const WatchlistContext = createContext<WatchlistContextType | null>(null);
@@ -299,7 +300,7 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
     toast({ title: "Watchlist exported." });
   };
 
-  const exportDefaultWatchlistJson = async () => {
+  const exportDefaultWatchlistJson = async () : Promise<boolean> => {
     const defaultWatchlist = watchlists.find(wl => wl.isDefault);
     if (!defaultWatchlist) {
       toast({
@@ -307,7 +308,7 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
         title: "Export failed",
         description: "No default watchlist set.",
       });
-      return;
+      return false;
     }
 
     const filename = `new_stocks.json`;
@@ -315,6 +316,7 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
       const result = await window.electron.exportWatchlistJson(defaultWatchlist, filename);
       if (result.success) {
         toast({ title: `Watchlist "${defaultWatchlist.name}" exported.` });
+        return true;
       } else {
         throw new Error(result.error);
       }
@@ -322,6 +324,45 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
       toast({
         variant: "destructive",
         title: "Export failed",
+        description: (error as Error).message,
+      });
+    }
+    return false;
+  };
+  const downloadIntraday = async () => {
+    if (!activeWatchlist) {
+      toast({
+        variant: "destructive",
+        title: "No Watchlist Selected",
+        description: "Please select a watchlist first.",
+      });
+      return;
+    }
+
+    // 1. Show "Started" Toast immediately
+    toast({
+      title: "Download Started",
+      description: `Fetching intraday data for ${activeWatchlist.name}...`,
+    });
+
+    try {
+      // 2. Call Electron process
+      const result = await window.electron.downloadIntraday({ 
+        watchlist: activeWatchlist 
+      });
+
+      if (result.success) {
+        toast({
+          title: "Download Complete",
+          description: "Intraday data has been saved successfully.",
+        });
+      } else {
+        throw new Error(result.error);
+      }
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Download Failed",
         description: (error as Error).message,
       });
     }
@@ -347,7 +388,8 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
         refreshItems,
         availableItems,
         exportDefaultWatchlistJson,
-        instrumentData, // Expose the preprocessed data
+        instrumentData, 
+        downloadIntraday,
       }}
     >
       {children}

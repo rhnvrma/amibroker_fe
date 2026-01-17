@@ -18,6 +18,9 @@ declare global {
       minimizeWindow: () => void;
       maximizeWindow: () => void;
       closeWindow: () => void;
+      downloadIntraday: (payload: { watchlist: any }) => Promise<{ success: boolean; error?: string; message?: string }>;
+      showLoading: () => void;
+      hideLoading: () => void;
     };
   }
 }

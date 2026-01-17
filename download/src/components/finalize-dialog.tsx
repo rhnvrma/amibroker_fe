@@ -22,14 +22,10 @@ export function FinalizeDialog({
   isOpen,
   setIsOpen,
 }: FinalizeDialogProps) {
-  const { exportDefaultWatchlistJson, activeWatchlist } = useWatchlist();
-
-  const handleFinalize = async () => {
-    exportDefaultWatchlistJson();
-    await window.electron.saveAccessToken();
+  const { activeWatchlist } = useWatchlist();
+  const handleClose = () => {
     setIsOpen(false);
   }
-
   const symbolCount = activeWatchlist?.items.length || 0;
   const showWarning = symbolCount > 250;
 
@@ -58,7 +54,7 @@ export function FinalizeDialog({
 
         <AlertDialogFooter>
           <AlertDialogAction
-            onClick={handleFinalize}
+            onClick={handleClose}
           >
             OK
           </AlertDialogAction>

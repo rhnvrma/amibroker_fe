@@ -1,4 +1,3 @@
-
 "use client";
 
 import React from "react";
@@ -26,8 +25,8 @@ export function SidebarNav() {
   const rowVirtualizer = useVirtualizer({
     count: watchlists.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 36, // Corresponds to h-9
-    gap: 4, // Corresponds to gap-1 in SidebarMenu
+    estimateSize: () => 36, 
+    gap: 4, 
   });
 
   const handleAddWatchlist = () => {
@@ -40,8 +39,10 @@ export function SidebarNav() {
 
   return (
     <>
-      <SidebarGroup className="flex-1 flex flex-col">
-        <div className="px-2 pb-2">
+      <SidebarGroup className="flex-1 flex flex-col min-h-0"> {/* Added min-h-0 for safety with flex scrolling */}
+        {/* FIX: Changed 'px-2 pb-2' to 'p-2'. 
+            This adds top padding so the Input focus ring isn't clipped by the container edge. */}
+        <div className="p-2">
           {isAdding ? (
             <div className="flex items-center gap-2">
               <Input
@@ -69,6 +70,8 @@ export function SidebarNav() {
             </Button>
           )}
         </div>
+        
+        {/* Virtual List Container */}
         <div ref={parentRef} className="overflow-y-auto flex-1">
           <SidebarMenu style={{ height: `${rowVirtualizer.getTotalSize()}px` }} className="relative">
             {rowVirtualizer.getVirtualItems().map((virtualItem) => {

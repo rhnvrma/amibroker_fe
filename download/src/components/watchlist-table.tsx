@@ -1,4 +1,3 @@
-
 "use client";
 
 import type { WatchlistItem } from "@/lib/types";
@@ -12,7 +11,7 @@ import {
 } from "@/components/ui/table";
 import { ItemActions } from "./item-actions";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Checkbox } from "./ui/checkbox";
 import { Button } from "./ui/button";
 import { ArrowUpDown } from "lucide-react";
@@ -31,12 +30,15 @@ interface WatchlistTableProps {
   setSortDirection: (dir: SortDirection) => void;
 }
 
+// ✅ FIX 1: Define widths that sum exactly to 100% (minus 15% for checkbox/actions)
+// Checkbox (5%) + Actions (10%) = 15% used. 
+// Remaining 85% distributed below:
 const tableColumns: { key: SortKey; label: string; className: string }[] = [
-    { key: 'trading_symbol', label: 'Trading Symbol', className: 'w-[25%] p-2' },
-    { key: 'name', label: 'Name', className: 'w-[15%] p-2' },
-    { key: 'strike_price', label: 'Strike Price', className: 'w-[15%] p-2' },
-    { key: 'instrument_key', label: 'Instrument Key', className: 'w-[25%] p-2' },
-    { key: 'expiry', label: 'expiry', className: 'w-[15%] p-2' },
+    { key: 'trading_symbol', label: 'Trading Symbol', className: 'w-[25%]' },
+    { key: 'name', label: 'Name', className: 'w-[15%]' },
+    { key: 'strike_price', label: 'Strike Price', className: 'w-[15%]' },
+    { key: 'instrument_key', label: 'Instrument Key', className: 'w-[20%]' },
+    { key: 'expiry', label: 'Expiry', className: 'w-[10%]' },
 ];
 
 export function WatchlistTable({ 
@@ -49,18 +51,19 @@ export function WatchlistTable({
     setSortDirection
 }: WatchlistTableProps) {
   const parentRef = useRef<HTMLDivElement>(null);
+  const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
 
   const rowVirtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 65, // Estimate height of a row
+    estimateSize: () => 65,
     gap: 0,
   });
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat("en-US", {
       style: "currency",
-      currency: "INR", // This can be adapted based on instrument currency
+      currency: "INR",
     }).format(value);
   };
 
@@ -72,12 +75,28 @@ export function WatchlistTable({
     setSelectedItemIds(checked ? items.map(item => item.id) : []);
   };
 
-  const handleSelectRow = (id: string, checked: boolean) => {
-    setSelectedItemIds(
-      checked
-        ? [...selectedItemIds, id]
-        : selectedItemIds.filter(itemId => itemId !== id)
-    );
+  const handleRowClick = (
+    clickedIndex: number,
+    clickedId: string,
+    event: React.MouseEvent
+  ) => {
+    if (event.nativeEvent.shiftKey && lastSelectedIndex !== null) {
+      const start = Math.min(lastSelectedIndex, clickedIndex);
+      const end = Math.max(lastSelectedIndex, clickedIndex);
+      const rangeIds = items.slice(start, end + 1).map(item => item.id);
+
+      const selection = new Set(selectedItemIds);
+      rangeIds.forEach(id => selection.add(id));
+      setSelectedItemIds(Array.from(selection));
+    } else {
+      const isSelected = selectedItemIds.includes(clickedId);
+      setSelectedItemIds(
+        isSelected
+          ? selectedItemIds.filter(id => id !== clickedId)
+          : [...selectedItemIds, clickedId]
+      );
+      setLastSelectedIndex(clickedIndex);
+    }
   };
   
   const isAllSelected = items.length > 0 && selectedItemIds.length === items.length;
@@ -93,20 +112,22 @@ export function WatchlistTable({
 
   return (
     <div ref={parentRef} className="rounded-lg border bg-card overflow-auto h-[calc(100vh-14rem)] relative">
-      <Table>
-        <TableHeader className="sticky top-0 bg-card z-10">
-          <TableRow className="flex w-full">
-            <TableHead className="p-2 w-[4%] flex-shrink-0">
+      <Table className="w-full"> 
+        <TableHeader className="sticky top-0 bg-card z-10 block min-w-full">
+          {/* ✅ FIX 2: Ensure Header Row is Flex and width is full */}
+          <TableRow className="flex w-full items-center border-b">
+            
+            <TableHead className="p-2 pl-4 w-[5%] flex-shrink-0 flex items-center">
                <Checkbox 
-                checked={isAllSelected}
-                onCheckedChange={handleSelectAll}
-                aria-label="Select all rows"
-                className="translate-y-[2px]"
+                 checked={isAllSelected}
+                 onCheckedChange={handleSelectAll}
+                 aria-label="Select all rows"
                />
             </TableHead>
+
             {tableColumns.map(col => (
-                <TableHead key={col.key} className={cn(col.className, 'flex-shrink-0')}>
-                     <Button variant="ghost" onClick={() => handleSort(col.key)} className="px-2 py-1 h-auto -ml-2">
+                <TableHead key={col.key} className={cn(col.className, 'p-2 flex-shrink-0 flex items-center')}>
+                     <Button variant="ghost" onClick={() => handleSort(col.key)} className="px-2 py-1 h-auto -ml-2 hover:bg-transparent">
                         {col.label}
                         <ArrowUpDown className={cn(
                             "ml-2 h-4 w-4",
@@ -115,43 +136,67 @@ export function WatchlistTable({
                     </Button>
                 </TableHead>
             ))}
-            <TableHead className="text-right p-2 w-[10%] flex-shrink-0">Actions</TableHead>
+
+            <TableHead className="text-right p-2 w-[10%] flex-shrink-0 flex items-center justify-end pr-4">Actions</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody style={{ height: `${rowVirtualizer.getTotalSize()}px` }} className="relative">
+
+        <TableBody style={{ height: `${rowVirtualizer.getTotalSize()}px` }} className="relative block min-w-full">
           {rowVirtualizer.getVirtualItems().map((virtualItem) => {
             const item = items[virtualItem.index];
             const isSelected = selectedItemIds.includes(item.id);
             return (
               <TableRow 
-                key={item.id} 
-                className="absolute w-full hover:bg-muted/50 flex items-center"
+                key={item.id}
+                onClick={(e) => handleRowClick(virtualItem.index, item.id, e)}
+                className={cn(
+                  "absolute w-full hover:bg-muted/50 flex items-center",
+                  "transition-transform duration-300 ease-in-out"
+                )}
                 data-state={isSelected ? "selected" : ""}
                 style={{
                   height: `${virtualItem.size}px`,
                   transform: `translateY(${virtualItem.start}px)`,
                 }}
               >
-                <TableCell className="p-2 w-[4%] flex-shrink-0">
+                <TableCell className="p-2 pl-4 w-[5%] flex-shrink-0">
                   <Checkbox 
                     checked={isSelected}
-                    onCheckedChange={(checked) => handleSelectRow(item.id, !!checked)}
                     aria-label={`Select row for ${item.name}`}
-                    className="translate-y-[2px]"
+                    className="pointer-events-none"
                   />
                 </TableCell>
-                <TableCell className="w-[25%] p-2 flex-shrink-0">
-                  <div className="font-medium">{item.trading_symbol}</div>
-                  <div className="text-sm text-muted-foreground">{item.underlying_symbol}</div>
-                </TableCell>
-                <TableCell className="w-[15%] p-2 flex-shrink-0">{item.name}</TableCell>
-                <TableCell className="w-[15%] p-2 flex-shrink-0">{formatCurrency(item.strike_price)}</TableCell>
-                <TableCell className="w-[25%] p-2 flex-shrink-0 truncate">{item.instrument_key}</TableCell>
-                <TableCell className="w-[15%] p-2 flex-shrink-0">{formatDate(item.expiry)}</TableCell>
-                <TableCell className="text-right w-[10%] p-2 flex-shrink-0">
-                  <div className="flex justify-end">
-                    <ItemActions item={item} />
+                
+                {/* --- TRUNCATION APPLIED BELOW --- */}
+                <TableCell className="w-[25%] p-2 flex-shrink-0 overflow-hidden">
+                  {/* Add truncate to the text divs */}
+                  <div className="font-medium truncate" title={item.trading_symbol}>
+                    {item.trading_symbol}
                   </div>
+                  <div className="text-sm text-muted-foreground truncate" title={item.underlying_symbol}>
+                    {item.underlying_symbol}
+                  </div>
+                </TableCell>
+                
+                {/* Add truncate directly to the cell content if it's just text */}
+                <TableCell className="w-[15%] p-2 flex-shrink-0 truncate" title={item.name}>
+                    {item.name}
+                </TableCell>
+                
+                <TableCell className="w-[15%] p-2 flex-shrink-0 truncate">
+                    {formatCurrency(item.strike_price)}
+                </TableCell>
+                
+                <TableCell className="w-[20%] p-2 flex-shrink-0 truncate" title={item.instrument_key}>
+                    {item.instrument_key}
+                </TableCell>
+                
+                <TableCell className="w-[10%] p-2 flex-shrink-0 truncate">
+                    {formatDate(item.expiry)}
+                </TableCell>
+                
+                <TableCell className="text-right w-[10%] p-2 flex-shrink-0 flex justify-end pr-4">
+                    <ItemActions item={item} />
                 </TableCell>
               </TableRow>
             );
