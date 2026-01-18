@@ -66,7 +66,7 @@ export function Dashboard() {
       </Sidebar>
       <SidebarInset>
         <div 
-          className="h-[38px] w-full shrink-0 bg-transparent"
+          className=" w-full shrink-0 bg-transparent"
         />
         <header className="flex items-center gap-2 px-4 pb-4 md:px-6 md:pb-6 shrink-0">
           <SidebarTrigger className="md:hidden" />

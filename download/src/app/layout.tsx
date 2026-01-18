@@ -4,6 +4,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { WatchlistProvider } from "@/contexts/watchlist-context";
 import { LoginDialogProvider } from "@/contexts/login-dialog-context";
 import TitleBar from "@/components/titlebar";
+import ClientClerkProvider from "@/components/clerk-provider";
+import AppHeader from "@/components/app-header";
 
 export const metadata: Metadata = {
   title: "Watchtower",
@@ -16,30 +18,29 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
-      {/* The <head> tag should be the first child of <html> */}
-      <head>
-        <meta
-          httpEquiv="Content-Security-Policy"
-          content="
-            default-src 'self';
-            script-src 'self' 'unsafe-inline' 'unsafe-eval';
-            style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
-            font-src 'self' https://fonts.gstatic.com;
-          "
-        />
-      </head>
+    <ClientClerkProvider >
+      <html lang="en" className="dark">
+        {/* ADDED: bg-background and text-foreground to apply the dark theme colors */}
+        <body className="font-body antialiased h-screen flex flex-col overflow-hidden bg-background text-foreground">
+          
+          {/* TitleBar stays fixed at the top */}
+          <TitleBar />
 
-      {/* The <body> tag comes after <head> */}
-      <body className="font-body antialiased">
-        <TitleBar /> {/* TitleBar should be the first item in the body */}
-        <div className="content-area">
-          <WatchlistProvider>
-            <LoginDialogProvider>{children}</LoginDialogProvider>
-          </WatchlistProvider>
-          <Toaster />
-        </div>
-      </body>
-    </html>
+          {/* Content area takes remaining space (flex-1) */}
+          <div className="content-area flex-1 flex flex-col min-h-0 relative">
+            
+            {/* AppHeader sits nicely below TitleBar */}
+            <AppHeader>
+              <WatchlistProvider>
+                <LoginDialogProvider>
+                  {children}
+                </LoginDialogProvider>
+              </WatchlistProvider>
+            </AppHeader>
+            <Toaster />
+          </div>
+        </body>
+      </html>
+    </ClientClerkProvider>
   );
 }
