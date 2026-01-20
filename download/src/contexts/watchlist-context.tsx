@@ -37,6 +37,7 @@ interface WatchlistContextType {
   exportDefaultWatchlistJson: () => Promise<boolean>;
   instrumentData: PreprocessedData;
   downloadIntraday: () => Promise<void>;
+  setAvailableItems: (items: Omit<WatchlistItem, "id" | "dateAdded">[]) => void;
 }
 
 const WatchlistContext = createContext<WatchlistContextType | null>(null);
@@ -96,14 +97,19 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
     }
   }, [toast]);
 
+  // New function to update items directly without fetching
+  const setAvailableItems = useCallback((items: Omit<WatchlistItem, "id" | "dateAdded">[]) => {
+    updateAvailableItems(items);
+    setRefreshed(r => !r);
+  }, []);
+
   // COMBINED EFFECT for initial startup logic
   useEffect(() => {
     const initializeData = async () => {
-      // Refresh items silently on startup without a toast
-      const refreshedItems = await window.electron.refreshItems();
-      updateAvailableItems(refreshedItems);
+      // REMOVED: Automatic refreshItems() call to prevent double-fetching on startup.
+      // The AppHeader component will handle the initial silent login and data fetching.
 
-      // Then load watchlists from local storage
+      // Load watchlists from local storage
       const data = getInitialState();
       setWatchlists(data);
       const defaultWatchlist = data.find((wl: Watchlist) => wl.isDefault);
@@ -142,7 +148,7 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
     // This effect persists changes to watchlists back to localStorage.
     if (watchlists.length > 0) {
       try {
-         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(watchlists));
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(watchlists));
       } catch (error) {
         console.error("Failed to save data to localStorage", error);
       }
@@ -231,11 +237,11 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
       prev.map((wl) =>
         wl.id === activeWatchlistId
           ? {
-              ...wl,
-              items: wl.items.map((item) =>
-                item.id === updatedItem.id ? updatedItem : item
-              ),
-            }
+            ...wl,
+            items: wl.items.map((item) =>
+              item.id === updatedItem.id ? updatedItem : item
+            ),
+          }
           : wl
       )
     );
@@ -291,7 +297,7 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
   const exportWatchlist = () => {
     if (!activeWatchlist) return;
     const dataStr = JSON.stringify(activeWatchlist, null, 2);
-    const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+    const dataUri = 'data:application/json;charset=utf-8,' + encodeURIComponent(dataStr);
     const exportFileDefaultName = `${activeWatchlist.name.replace(/\s+/g, '_')}.json`;
     const linkElement = document.createElement('a');
     linkElement.setAttribute('href', dataUri);
@@ -300,7 +306,7 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
     toast({ title: "Watchlist exported." });
   };
 
-  const exportDefaultWatchlistJson = async () : Promise<boolean> => {
+  const exportDefaultWatchlistJson = async (): Promise<boolean> => {
     const defaultWatchlist = watchlists.find(wl => wl.isDefault);
     if (!defaultWatchlist) {
       toast({
@@ -347,8 +353,8 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
 
     try {
       // 2. Call Electron process
-      const result = await window.electron.downloadIntraday({ 
-        watchlist: activeWatchlist 
+      const result = await window.electron.downloadIntraday({
+        watchlist: activeWatchlist
       });
 
       if (result.success) {
@@ -388,8 +394,9 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
         refreshItems,
         availableItems,
         exportDefaultWatchlistJson,
-        instrumentData, 
+        instrumentData,
         downloadIntraday,
+        setAvailableItems,
       }}
     >
       {children}

@@ -23,38 +23,29 @@ function ClientPage() {
   const { refreshItems } = useWatchlist();
 
   useEffect(() => {
-    const autoLogin = async () => {
-      const savedCredentials = await window.electron.getCredentials();
-      if (savedCredentials) {
-        try {
-          
-          const response = await window.electron.login(savedCredentials);
-          if (response.success) {
-            updateAvailableItems(response.refreshedItems);
-            toast({
-              title: "Login Successful",
-              description: "Credentials saved.",
-            });
-            if (searchParams.get('refreshItems') === 'true') {
-                refreshItems();
-            }
-          } else {
+    // Check if we need to prompt for login (if AppHeader's silent login failed or didn't run)
+    const checkLoginStatus = async () => {
+      if (typeof window.electron !== 'undefined') {
+        const savedCredentials = await window.electron.getCredentials();
+        if (!savedCredentials) {
+          openLoginDialog();
+        } else {
+          // Optional: verify if token works? 
+          // For now, if credentials exist, assume AppHeader handled it or will handle it.
+          // But if we want to be sure:
+          // Checks handled by AppHeader and WatchlistContext
+          // We assume if credentials exist, AppHeader attempted login.
+          // If it failed, user can manually login.
+          if (!savedCredentials) {
             openLoginDialog();
           }
-        } catch (error) {
-          openLoginDialog();
         }
-      } else {
-        openLoginDialog();
       }
     };
 
-    if (typeof window.electron !== 'undefined') {
-        autoLogin().finally(() => {
-          window.electron.send('app-ready');
-        });
-    }
-  }, [searchParams, toast, refreshItems, openLoginDialog]);
+    checkLoginStatus();
+
+  }, [openLoginDialog]);
 
   const handleLoginSuccess = () => {
     closeLoginDialog();

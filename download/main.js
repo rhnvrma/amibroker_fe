@@ -1,5 +1,7 @@
 // main.js
 const { app, BrowserWindow, ipcMain, dialog } = require("electron");
+const http = require('http');
+const next = require('next');
 const path = require("path");
 const url = require("url");
 const Store = require("electron-store");
@@ -7,7 +9,7 @@ const { loginToUpstox } = require("./src/lib/upstox-api");
 const { fetchAndDecompressItems } = require("./src/lib/item-updater");
 const fs = require('fs');
 const { convertToCSV } = require("./src/lib/csv-utils");
-const {convertToJson}=require("./src/lib/json_utils");
+const { convertToJson } = require("./src/lib/json_utils");
 const { getTradingSymbol } = require('./backend_utils/symbolhelper');
 const { sendToPipe } = require("./backend_utils/pipe_send");
 const { fetchAndStoreData, fetchAndStoreDataIntraday } = require("./backend_utils/worker_sql_fetcher");
@@ -25,6 +27,7 @@ const isDev = process.env.NODE_ENV === 'development';
 
 let mainWindow;
 let loadingWindow;
+let localServer;
 let isQuitting = false; // Add this flag
 
 
@@ -44,6 +47,73 @@ function createLoadingScreen() {
     loadingWindow.show();
   });
 }
+
+const PROTOCOL = 'watchtower-login';
+app.setName("Watchtower");
+let pendingToken = null;
+
+// Handle Deep Linking registration
+if (process.defaultApp) {
+  if (process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
+  }
+} else {
+  app.setAsDefaultProtocolClient(PROTOCOL);
+}
+
+// Single Instance Lock
+const gotTheLock = app.requestSingleInstanceLock();
+
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (event, commandLine, workingDirectory) => {
+    // Someone tried to run a second instance, we should focus our window.
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+
+      // Find the URL in the command line args (Windows)
+      const urlStr = commandLine.find(arg => arg.startsWith(`${PROTOCOL}://`));
+      if (urlStr) {
+        handleDeepLink(urlStr);
+      }
+    }
+  });
+}
+
+// Handle MacOS Deep Link
+app.on('open-url', (event, urlStr) => {
+  event.preventDefault();
+  handleDeepLink(urlStr);
+});
+
+function handleDeepLink(urlStr) {
+  try {
+    const parsedUrl = new URL(urlStr);
+    const token = parsedUrl.searchParams.get('token');
+
+    if (token) {
+      log.info("Received token from deep link" + token);
+      pendingToken = token;
+
+      if (mainWindow) {
+        mainWindow.show(); // Ensure window is visible
+
+        // If window is ready (not loading), send immediately
+        if (!mainWindow.webContents.isLoading()) {
+          mainWindow.webContents.send('auth-token', token);
+          pendingToken = null; // Consumed
+        }
+      }
+    } else {
+      log.warn("Deep link received but no token found");
+    }
+  } catch (e) {
+    log.error("Failed to process deep link", e);
+  }
+}
+
 ipcMain.on('show-loading', () => {
   if (!loadingWindow) {
     createLoadingScreen();
@@ -56,7 +126,57 @@ ipcMain.on('hide-loading', () => {
   }
 });
 
-function createWindow() {
+// Allow opening external login URLs
+ipcMain.on('open-external-url', (event, urlStr) => {
+  require('electron').shell.openExternal(urlStr);
+});
+
+
+// --- NEXT.JS CUSTOM SERVER SETUP ---
+const nextApp = next({ dev: isDev, dir: __dirname });
+const handle = nextApp.getRequestHandler();
+let nextServerPromise;
+
+function startNextServer() {
+  if (nextServerPromise) return nextServerPromise;
+
+  nextServerPromise = new Promise((resolve, reject) => {
+    nextApp.prepare().then(() => {
+      const server = http.createServer((req, res) => {
+        const parsedUrl = url.parse(req.url, true);
+        handle(req, res, parsedUrl);
+      });
+
+      server.listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        const port = address.port;
+        console.log(`> Next.js server ready on http://127.0.0.1:${port}`);
+        resolve({ server, port });
+      });
+
+      localServer = server; // Keep reference to close later
+    }).catch(err => {
+      console.error("Error preparing Next.js app:", err);
+      reject(err);
+    });
+  });
+  return nextServerPromise;
+}
+
+async function createWindow() {
+  // Start server first if production or consistent dev usage
+  let serverPort = 9002; // default dev port
+
+  if (!isDev) {
+    try {
+      const { port } = await startNextServer();
+      serverPort = port;
+    } catch (e) {
+      console.error("Failed to start Next.js server", e);
+      return;
+    }
+  }
+
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -65,26 +185,16 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      
       preload: path.join(__dirname, "preload.js"),
     },
   });
 
+  const loadUrl = isDev ? "http://localhost:9002" : `http://127.0.0.1:${serverPort}`;
+  console.log(`Loading URL: ${loadUrl}`);
+  mainWindow.loadURL(loadUrl);
+
   if (isDev) {
-    // Load the URL of the running Next.js dev server
-    mainWindow.loadURL("http://localhost:9002");
-    // Open the DevTools.
     mainWindow.webContents.openDevTools();
-  } else {
-    // Load the Next.js build
-    mainWindow.loadURL(
-      url.format({
-        pathname: path.join(__dirname, "out", "index.html"),
-        protocol: "file:",
-        slashes: true,
-      })
-    );
-    // mainWindow.setMenu(null);
   }
 }
 
@@ -94,6 +204,13 @@ ipcMain.on('app-ready', () => {
     loadingWindow.close();
   }
   mainWindow.show();
+
+  // Send any pending token that was received during startup
+  if (pendingToken) {
+    log.info("Sending pending auth token to renderer");
+    mainWindow.webContents.send('auth-token', pendingToken);
+    pendingToken = null;
+  }
 });
 
 ipcMain.handle("login", async (event, credentials) => {
@@ -111,7 +228,7 @@ ipcMain.handle("get-credentials", () => {
 });
 
 ipcMain.handle("refresh-items", async () => {
-    return await fetchAndDecompressItems();
+  return await fetchAndDecompressItems();
 });
 
 ipcMain.handle("download-intraday", async (event, { watchlist }) => {
@@ -131,12 +248,12 @@ ipcMain.handle("download-intraday", async (event, { watchlist }) => {
     // Clone and prepare items with trading symbols
     const itemsToProcess = JSON.parse(JSON.stringify(watchlist.items));
     itemsToProcess.forEach(item => {
-      item.trading_symbol = getTradingSymbol(item);      
+      item.trading_symbol = getTradingSymbol(item);
     });
 
     // Create directory if it doesn't exist
     fs.mkdirSync(backfillPath, { recursive: true });
-    
+
     // Trigger the fetcher
     await fetchAndStoreDataIntraday(itemsToProcess, backfillPath);
 
@@ -208,17 +325,17 @@ ipcMain.handle('save-credentials', async (event, credentials) => {
     return { success: false, error: error.message };
   }
 });
-ipcMain.handle("export-watchlist-json",async  (event, { watchlist, filename }) => {
- 
+ipcMain.handle("export-watchlist-json", async (event, { watchlist, filename }) => {
+
   try {
     store.set('last-active-watchlist', watchlist);
-    
+
     watchlist['items'].forEach(item => {
 
       const symbol = getTradingSymbol(item);
-      item.trading_symbol=symbol;      
+      item.trading_symbol = symbol;
     });
-    
+
     console.log("Finished processing watchlist with COM object.");
     const jsonData = convertToJson(watchlist);
     const credentials = store.get('credentials');
@@ -229,7 +346,7 @@ ipcMain.handle("export-watchlist-json",async  (event, { watchlist, filename }) =
       // Ensure the root data directory exists before starting
       fs.mkdirSync(backfillPath, { recursive: true });
       console.log('info', `Data will be saved in '${backfillPath}' directory.`);
-      
+
       // Call the main function with the list of items and the root path.
       await fetchAndStoreData(watchlist['items'], backfillPath);
       await fetchAndStoreDataIntraday(watchlist['items'], backfillPath);
@@ -242,7 +359,7 @@ ipcMain.handle("export-watchlist-json",async  (event, { watchlist, filename }) =
     console.log(`Watchlist successfully saved to ${filePath}`);
     // --- Part 3: Return success ---
     return { success: true, path: filePath, message: 'Watchlist processed and exported successfully.' };
-    
+
   } catch (error) {
     console.error("An error occurred during watchlist processing:", error);
     return { success: false, error: error.message };
@@ -272,55 +389,65 @@ ipcMain.on('close-window', () => {
   }
 });
 app.whenReady().then(() => {
+  if (process.platform === 'win32') {
+    // Check for deep link on startup
+    const urlStr = process.argv.find(arg => arg.startsWith(`${PROTOCOL}://`));
+    if (urlStr) {
+      handleDeepLink(urlStr);
+    }
+  }
   createLoadingScreen(); // Call the acreen first
   createWindow();
 });
 app.on("before-quit", async (event) => {
-    if (isQuitting) {
-        return;
+  if (isQuitting) {
+    return;
+  }
+  event.preventDefault(); // Prevent the app from quitting immediately
+  isQuitting = true;
+
+  console.log("Preparing to quit. Starting background data backfill...");
+
+  // Close all windows to give a visual indication that the app is closing
+  BrowserWindow.getAllWindows().forEach(window => window.destroy());
+
+  try {
+    // 1. Retrieve the last known watchlist and credentials from the store
+    const watchlist = store.get('last-active-watchlist');
+    const credentials = store.get('credentials');
+
+    // 2. Check if we have the necessary data to proceed
+    if (!watchlist || !watchlist.items || watchlist.items.length === 0) {
+      console.log("No watchlist found or watchlist is empty. Skipping backfill.");
+      app.quit(); // Exit without doing anything
+      return;
     }
-    event.preventDefault(); // Prevent the app from quitting immediately
-    isQuitting = true;
 
-    console.log("Preparing to quit. Starting background data backfill...");
-
-    // Close all windows to give a visual indication that the app is closing
-    BrowserWindow.getAllWindows().forEach(window => window.destroy());
-
-    try {
-        // 1. Retrieve the last known watchlist and credentials from the store
-        const watchlist = store.get('last-active-watchlist');
-        const credentials = store.get('credentials');
-
-        // 2. Check if we have the necessary data to proceed
-        if (!watchlist || !watchlist.items || watchlist.items.length === 0) {
-            console.log("No watchlist found or watchlist is empty. Skipping backfill.");
-            app.quit(); // Exit without doing anything
-            return;
-        }
-
-        if (!credentials || !credentials.rootFolder) {
-            console.error("Root folder not configured in credentials. Cannot perform backfill.");
-            app.quit(); // Exit if config is missing
-            return;
-        }
-
-        // 3. Construct the path for backfill data
-        const backfillPath = path.join(credentials.rootFolder, "data_backfill");
-        
-        // Ensure the directory exists
-        fs.mkdirSync(backfillPath, { recursive: true });
-        console.log(`Data backfill will be saved in '${backfillPath}' directory.`);
-        
-        // 4. Execute the backfill operation
-        console.log(`Starting backfill for ${watchlist.items.length} items...`);
-        await fetchAndStoreDataIntraday(watchlist.items, backfillPath);
-        console.log("Background data backfill finished successfully.");
-
-    } catch (error) {
-        console.error('An error occurred during the pre-quit backfill process:', error.stack);
-    } finally {
-        console.log("Exiting application.");
-        app.quit(); // Force the app to quit now
+    if (!credentials || !credentials.rootFolder) {
+      console.error("Root folder not configured in credentials. Cannot perform backfill.");
+      app.quit(); // Exit if config is missing
+      return;
     }
+
+    // 3. Construct the path for backfill data
+    const backfillPath = path.join(credentials.rootFolder, "data_backfill");
+
+    // Ensure the directory exists
+    fs.mkdirSync(backfillPath, { recursive: true });
+    console.log(`Data backfill will be saved in '${backfillPath}' directory.`);
+
+    // 4. Execute the backfill operation
+    console.log(`Starting backfill for ${watchlist.items.length} items...`);
+    await fetchAndStoreDataIntraday(watchlist.items, backfillPath);
+    console.log("Background data backfill finished successfully.");
+
+  } catch (error) {
+    console.error('An error occurred during the pre-quit backfill process:', error.stack);
+  } finally {
+    console.log("Exiting application.");
+    if (localServer) {
+      localServer.close();
+    }
+    app.quit(); // Force the app to quit now
+  }
 });

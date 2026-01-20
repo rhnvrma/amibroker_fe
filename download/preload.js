@@ -17,5 +17,12 @@ contextBridge.exposeInMainWorld("electron", {
   closeWindow: () => ipcRenderer.send('close-window'),
   downloadIntraday: (payload) => ipcRenderer.invoke("download-intraday", payload),
   showLoading: () => ipcRenderer.send('show-loading'),
-  hideLoading: () => ipcRenderer.send('hide-loading')
+  hideLoading: () => ipcRenderer.send('hide-loading'),
+
+  // Events
+  on: (channel, func) => {
+    const subscription = (event, ...args) => func(...args);
+    ipcRenderer.on(channel, subscription);
+    return () => ipcRenderer.removeListener(channel, subscription);
+  }
 });
