@@ -6,7 +6,7 @@ import { LoginForm } from "@/components/login-form";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
 import { useToast } from "@/hooks/use-toast";
-import { useWatchlist, updateAvailableItems } from "@/contexts/watchlist-context";
+import { useWatchlist } from "@/contexts/watchlist-context";
 import { useLoginDialog } from "@/contexts/login-dialog-context";
 import {
   Dialog,

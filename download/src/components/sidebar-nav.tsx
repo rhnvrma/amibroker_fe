@@ -14,9 +14,16 @@ import { Plus, Star } from "lucide-react";
 import { WatchlistActions } from "./watchlist-actions";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Badge } from "./ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export function SidebarNav() {
-  const { watchlists, activeWatchlist, setActiveWatchlistId, addWatchlist } = useWatchlist();
+  const { watchlists, activeWatchlist, setActiveWatchlistId, addWatchlist, activeBroker, setActiveBroker, availableBrokers } = useWatchlist();
   const [isAdding, setIsAdding] = React.useState(false);
   const [newWatchlistName, setNewWatchlistName] = React.useState("");
 
@@ -25,8 +32,8 @@ export function SidebarNav() {
   const rowVirtualizer = useVirtualizer({
     count: watchlists.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 36, 
-    gap: 4, 
+    estimateSize: () => 36,
+    gap: 4,
   });
 
   const handleAddWatchlist = () => {
@@ -42,7 +49,19 @@ export function SidebarNav() {
       <SidebarGroup className="flex-1 flex flex-col min-h-0"> {/* Added min-h-0 for safety with flex scrolling */}
         {/* FIX: Changed 'px-2 pb-2' to 'p-2'. 
             This adds top padding so the Input focus ring isn't clipped by the container edge. */}
-        <div className="p-2">
+        <div className="p-2 space-y-2">
+          <Select value={activeBroker} onValueChange={setActiveBroker}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Select Broker" />
+            </SelectTrigger>
+            <SelectContent>
+              {availableBrokers.map((broker) => (
+                <SelectItem key={broker} value={broker}>
+                  {broker.toUpperCase()}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {isAdding ? (
             <div className="flex items-center gap-2">
               <Input
@@ -70,14 +89,14 @@ export function SidebarNav() {
             </Button>
           )}
         </div>
-        
+
         {/* Virtual List Container */}
         <div ref={parentRef} className="overflow-y-auto flex-1">
           <SidebarMenu style={{ height: `${rowVirtualizer.getTotalSize()}px` }} className="relative">
             {rowVirtualizer.getVirtualItems().map((virtualItem) => {
               const watchlist = watchlists[virtualItem.index];
               return (
-                <SidebarMenuItem 
+                <SidebarMenuItem
                   key={watchlist.id}
                   style={{
                     position: 'absolute',

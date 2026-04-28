@@ -10,7 +10,7 @@ import {
   useSignIn
 } from "@clerk/nextjs";
 import { dark } from '@clerk/themes';
-import { updateAvailableItems, useWatchlist } from "@/contexts/watchlist-context";
+import { useWatchlist } from "@/contexts/watchlist-context";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent } from "@/components/ui/card";
 import { useState } from "react";
@@ -117,23 +117,34 @@ export default function AppHeader({
       // Initialize Upstox/Data connection.
       if (typeof window !== "undefined" && (window as any).electron) {
         try {
-          const savedCredentials = await (window as any).electron.getCredentials();
-          if (savedCredentials) {
-            // Attempt login/fetch
-            const response = await (window as any).electron.login(savedCredentials);
+          // Get last used broker from local storage to ensure correct initialization
+          let lastBroker = "upstox";
+          try {
+            const storedBroker = localStorage.getItem("last_active_broker");
+            if (storedBroker) lastBroker = storedBroker;
+          } catch (e) {
+            console.error("Could not read last active broker", e);
+          }
+
+          // Fetch credentials specific to the last active broker
+          const specificCredentials = await (window as any).electron.getCredentials(lastBroker);
+
+          if (specificCredentials) {
+            // Attempt login/fetch using the LAST ACTIVE BROKER
+            const response = await (window as any).electron.login({ credentials: specificCredentials, brokerId: lastBroker });
             if (response.success) {
               setAvailableItems(response.refreshedItems);
               toast({
                 title: "Connected",
-                description: "Watchlist data synchronized.",
+                description: `Connected to ${lastBroker.toUpperCase()}`,
               });
             } else {
               // Credentials exist but might be invalid or network fail
               console.warn("Auto-login failed:", response.error);
             }
           } else {
-            // No credentials yet (first time user?), but Clerk signed in.
-            // We are 'ready' to show the main screen (which will show the setup form)
+            // No saved credentials for this specific broker.
+            console.log(`No saved credentials found for ${lastBroker}, skipping auto-login.`);
           }
         } catch (error) {
           console.error("Initialization failed:", error);

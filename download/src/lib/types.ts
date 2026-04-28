@@ -8,9 +8,9 @@ export interface WatchlistItem {
   minimum_lot: number;
   trading_symbol: string;
   strike_price: number;
-  expiry: string; 
+  expiry: string;
   dateAdded: string;
-  expiry_int:number;
+  expiry_int: number;
 }
 
 export interface Watchlist {
@@ -18,4 +18,5 @@ export interface Watchlist {
   name: string;
   items: WatchlistItem[];
   isDefault?: boolean;
+  brokerId?: string;
 }

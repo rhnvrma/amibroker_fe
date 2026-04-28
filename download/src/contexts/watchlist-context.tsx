@@ -8,15 +8,11 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { preprocessInstruments } from "@/lib/utils"; // Make sure you have this utility function
 
 // This will hold the items fetched from the backend.
-let availableItems: Omit<WatchlistItem, "id" | "dateAdded">[] = [];
-
+// Removed global availableItems variable
+// Removed updateAvailableItems export
 // Define the type for our preprocessed data
 type PreprocessedData = Map<string, Map<string, { expiries: Set<string>, strikes: Set<number> }>>;
 
-
-export function updateAvailableItems(items: Omit<WatchlistItem, "id" | "dateAdded">[]) {
-  availableItems = items;
-}
 interface WatchlistContextType {
   watchlists: Watchlist[];
   activeWatchlist: Watchlist | null;
@@ -38,6 +34,9 @@ interface WatchlistContextType {
   instrumentData: PreprocessedData;
   downloadIntraday: () => Promise<void>;
   setAvailableItems: (items: Omit<WatchlistItem, "id" | "dateAdded">[]) => void;
+  activeBroker: string;
+  setActiveBroker: (brokerId: string) => void;
+  availableBrokers: string[];
 }
 
 const WatchlistContext = createContext<WatchlistContextType | null>(null);
@@ -51,14 +50,23 @@ const getInitialState = () => {
     if (storedData) {
       const parsedData = JSON.parse(storedData) as Watchlist[];
 
-      // Synchronize with available items
-      const availableKeys = new Set(availableItems.map(item => item.instrument_key));
+      // Synchronize with available items ONLY if we have them (moved to effect)
+      // For initial load, we trust the storage.
       const syncedWatchlists = parsedData.map((watchlist: Watchlist) => ({
         ...watchlist,
-        items: watchlist.items.filter(item => availableKeys.has(item.instrument_key))
+        brokerId: watchlist.brokerId || 'upstox',
       }));
 
-      return syncedWatchlists;
+      // Try to get last used broker
+      let savedBroker = "upstox";
+      try {
+        const lastBroker = localStorage.getItem("last_active_broker");
+        if (lastBroker) savedBroker = lastBroker;
+      } catch (e) {
+        console.error("Failed to load last broker", e);
+      }
+
+      return { watchlists: syncedWatchlists, savedBroker };
     }
   } catch (error) {
     console.error("Failed to parse data from localStorage, using initial data.", error);
@@ -66,25 +74,36 @@ const getInitialState = () => {
 
   // If no stored data or parsing failed, save initial data to localStorage
   localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(initialData));
-  return initialData;
+  return { watchlists: initialData, savedBroker: "upstox" };
 };
 
 
 export function WatchlistProvider({ children }: { children: React.ReactNode }) {
   const [watchlists, setWatchlists] = useState<Watchlist[]>([]);
   const [activeWatchlistId, setActiveWatchlistId] = useState<string | null>(null);
+  const [activeBroker, setActiveBrokerState] = useState<string>("upstox");
+  const [availableItems, setAvailableItemsState] = useState<Omit<WatchlistItem, "id" | "dateAdded">[]>([]);
+
+  // Custom setter to persist broker choice
+  const setActiveBroker = (brokerId: string) => {
+    setActiveBrokerState(brokerId);
+    localStorage.setItem("last_active_broker", brokerId);
+  }
+
+  const availableBrokers = ["upstox", "dummy"];
   const { toast } = useToast();
   const [refreshed, setRefreshed] = useState(false); // Renamed for clarity
 
   const refreshItems = useCallback(async (showToast: boolean = true) => {
     try {
-      const items = await window.electron.refreshItems();
-      updateAvailableItems(items);
-      setRefreshed(r => !r); // Trigger a re-render and reprocessing
+      console.log(`[WatchlistContext] Refreshing items for broker: ${activeBroker}`);
+      const items = await window.electron.refreshItems(activeBroker);
+      console.log(`[WatchlistContext] Received ${items.length} items from backend.`);
+      setAvailableItemsState(items);
       if (showToast) {
         toast({
           title: "Items refreshed",
-          description: "The list of available items has been updated.",
+          description: `The list of available items has been updated for ${activeBroker}.`,
         });
       }
     } catch (error) {
@@ -95,12 +114,11 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
         description: "Could not update the list of available items.",
       });
     }
-  }, [toast]);
+  }, [toast, activeBroker]);
 
   // New function to update items directly without fetching
   const setAvailableItems = useCallback((items: Omit<WatchlistItem, "id" | "dateAdded">[]) => {
-    updateAvailableItems(items);
-    setRefreshed(r => !r);
+    setAvailableItemsState(items);
   }, []);
 
   // COMBINED EFFECT for initial startup logic
@@ -109,9 +127,12 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
       // REMOVED: Automatic refreshItems() call to prevent double-fetching on startup.
       // The AppHeader component will handle the initial silent login and data fetching.
 
-      // Load watchlists from local storage
-      const data = getInitialState();
+      // Load watchlists and broker from local storage
+      const { watchlists: data, savedBroker } = getInitialState();
+
       setWatchlists(data);
+      if (savedBroker) setActiveBrokerState(savedBroker);
+
       const defaultWatchlist = data.find((wl: Watchlist) => wl.isDefault);
       if (defaultWatchlist) {
         try {
@@ -133,7 +154,7 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
       setActiveWatchlistId(defaultWatchlist ? defaultWatchlist.id : data[0]?.id || null);
 
       // Trigger the initial processing
-      setRefreshed(r => !r);
+      // setRefreshed(r => !r); // No longer needed
     };
 
     initializeData();
@@ -142,7 +163,7 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
   // Preprocess the instrument data whenever `availableItems` is updated
   const instrumentData = useMemo(() => {
     return preprocessInstruments(availableItems as WatchlistItem[]);
-  }, [refreshed]); // This now re-runs whenever items are refreshed
+  }, [availableItems]);
 
   useEffect(() => {
     // This effect persists changes to watchlists back to localStorage.
@@ -155,13 +176,46 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
     }
   }, [watchlists]);
 
-  const activeWatchlist = watchlists.find((wl) => wl.id === activeWatchlistId) || null;
+  const filteredWatchlists = useMemo(() => {
+    return watchlists.filter(wl => (wl.brokerId || 'upstox') === activeBroker);
+  }, [watchlists, activeBroker]);
+
+  const activeWatchlist = filteredWatchlists.find((wl) => wl.id === activeWatchlistId) || null;
+
+  // Effect to switch active watchlist when broker changes or if current active is not in filtered list
+  // Effect 1: Trigger refresh only when Active Broker Changes
+  useEffect(() => {
+    console.log("[Effect] Active Broker Changed, cancelling timers and refreshing...");
+    const timer = setTimeout(() => {
+      refreshItems(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [activeBroker]); // Intentionally minimal dependency array
+
+  // Effect 2: Ensure an active watchlist is selected when list changes
+  useEffect(() => {
+    // If current active watchlist is not in the filtered list (e.g. belonged to old broker)
+    // Select a new one from the current filtered list.
+    const isValid = activeWatchlistId && filteredWatchlists.find(wl => wl.id === activeWatchlistId);
+
+    if (!isValid) {
+      const defaultWl = filteredWatchlists.find(wl => wl.isDefault);
+      const nextId = defaultWl ? defaultWl.id : filteredWatchlists[0]?.id || null;
+
+      // Only update if different to avoid potential loops
+      if (activeWatchlistId !== nextId) {
+        console.log(`[Effect] Switching Active Watchlist to: ${nextId}`);
+        setActiveWatchlistId(nextId);
+      }
+    }
+  }, [filteredWatchlists, activeWatchlistId]);
 
   const addWatchlist = (name: string) => {
     const newWatchlist: Watchlist = {
       id: `wl-${Date.now()}`,
       name,
       items: [],
+      brokerId: activeBroker,
     };
     setWatchlists((prev) => [...prev, newWatchlist]);
     setActiveWatchlistId(newWatchlist.id);
@@ -377,7 +431,7 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
   return (
     <WatchlistContext.Provider
       value={{
-        watchlists,
+        watchlists: filteredWatchlists,
         activeWatchlist,
         setActiveWatchlistId,
         addWatchlist,
@@ -397,6 +451,9 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
         instrumentData,
         downloadIntraday,
         setAvailableItems,
+        activeBroker,
+        setActiveBroker,
+        availableBrokers,
       }}
     >
       {children}

@@ -5,14 +5,21 @@ const next = require('next');
 const path = require("path");
 const url = require("url");
 const Store = require("electron-store");
-const { loginToUpstox } = require("./src/lib/upstox-api");
-const { fetchAndDecompressItems } = require("./src/lib/item-updater");
+
+// --- Broker Module Integration ---
+// In the future, this can be dynamic based on configuration
+const brokers = {
+  upstox: require("./src/modules/upstox/index"),
+  dummy: require("./src/modules/dummy/index"),
+};
+
+// Helper to get broker or default
+const getBroker = (id) => brokers[id] || brokers['upstox'];
+
 const fs = require('fs');
 const { convertToCSV } = require("./src/lib/csv-utils");
 const { convertToJson } = require("./src/lib/json_utils");
-const { getTradingSymbol } = require('./backend_utils/symbolhelper');
 const { sendToPipe } = require("./backend_utils/pipe_send");
-const { fetchAndStoreData, fetchAndStoreDataIntraday } = require("./backend_utils/worker_sql_fetcher");
 const log = require('electron-log');
 
 // --- SETUP ELECTRON-LOG ---
@@ -213,22 +220,43 @@ ipcMain.on('app-ready', () => {
   }
 });
 
-ipcMain.handle("login", async (event, credentials) => {
-  const result = await loginToUpstox(credentials);
+ipcMain.handle("login", async (event, { credentials, brokerId }) => {
+  const broker = getBroker(brokerId);
+  const result = await broker.login(credentials);
   if (result.success) {
-    store.set("credentials", credentials);
+    store.set("credentials", credentials); // Keep mechanism for "current" credentials
     store.set("token", result.token);
-    result.refreshedItems = await fetchAndDecompressItems();
+
+    // Save to broker-specific storage
+    if (brokerId) {
+      store.set(`broker_credentials.${brokerId}`, credentials);
+    }
+
+    result.refreshedItems = await broker.fetchMasterContract();
   }
   return result;
 });
 
-ipcMain.handle("get-credentials", () => {
+ipcMain.handle("get-credentials", (event, brokerId) => {
+  if (brokerId) {
+    return store.get(`broker_credentials.${brokerId}`);
+  }
   return store.get("credentials");
 });
 
-ipcMain.handle("refresh-items", async () => {
-  return await fetchAndDecompressItems();
+ipcMain.handle("refresh-items", async (event, brokerId) => {
+  console.log(`[IPC] refresh-items called. RAW brokerId: '${brokerId}' (Type: ${typeof brokerId})`);
+  console.log(`[IPC] Available brokers: ${Object.keys(brokers).join(', ')}`);
+
+  const broker = getBroker(brokerId);
+  console.log(`[IPC] Selected broker: ${broker ? broker.name : 'None'}`);
+
+  if (!broker) {
+    console.error("[IPC] CRITICAL: Broker is null/undefined!");
+    return [];
+  }
+
+  return await broker.fetchMasterContract();
 });
 
 ipcMain.handle("download-intraday", async (event, { watchlist }) => {
@@ -239,6 +267,9 @@ ipcMain.handle("download-intraday", async (event, { watchlist }) => {
       throw new Error("Watchlist is empty.");
     }
 
+    // Determine broker from watchlist or default
+    const broker = getBroker(watchlist.brokerId);
+
     const credentials = store.get('credentials');
     if (!credentials || !credentials.rootFolder) {
       throw new Error("Root folder not configured in credentials.");
@@ -248,14 +279,14 @@ ipcMain.handle("download-intraday", async (event, { watchlist }) => {
     // Clone and prepare items with trading symbols
     const itemsToProcess = JSON.parse(JSON.stringify(watchlist.items));
     itemsToProcess.forEach(item => {
-      item.trading_symbol = getTradingSymbol(item);
+      item.trading_symbol = broker.getTradingSymbol(item);
     });
 
     // Create directory if it doesn't exist
     fs.mkdirSync(backfillPath, { recursive: true });
 
     // Trigger the fetcher
-    await fetchAndStoreDataIntraday(itemsToProcess, backfillPath);
+    await broker.fetchIntradayData(itemsToProcess, backfillPath);
 
     return { success: true };
 
@@ -330,9 +361,11 @@ ipcMain.handle("export-watchlist-json", async (event, { watchlist, filename }) =
   try {
     store.set('last-active-watchlist', watchlist);
 
+    const broker = getBroker(watchlist.brokerId);
+
     watchlist['items'].forEach(item => {
 
-      const symbol = getTradingSymbol(item);
+      const symbol = broker.getTradingSymbol(item);
       item.trading_symbol = symbol;
     });
 
@@ -347,9 +380,11 @@ ipcMain.handle("export-watchlist-json", async (event, { watchlist, filename }) =
       fs.mkdirSync(backfillPath, { recursive: true });
       console.log('info', `Data will be saved in '${backfillPath}' directory.`);
 
+      const broker = getBroker(watchlist.brokerId);
+
       // Call the main function with the list of items and the root path.
-      await fetchAndStoreData(watchlist['items'], backfillPath);
-      await fetchAndStoreDataIntraday(watchlist['items'], backfillPath);
+      await broker.fetchHistoricalData(watchlist['items'], backfillPath);
+      await broker.fetchIntradayData(watchlist['items'], backfillPath);
     } catch (error) {
       console.log('error', `An unexpected top-level error occurred: ${error.stack}`);
     }
@@ -438,7 +473,8 @@ app.on("before-quit", async (event) => {
 
     // 4. Execute the backfill operation
     console.log(`Starting backfill for ${watchlist.items.length} items...`);
-    await fetchAndStoreDataIntraday(watchlist.items, backfillPath);
+    const broker = getBroker(watchlist.brokerId);
+    await broker.fetchIntradayData(watchlist.items, backfillPath);
     console.log("Background data backfill finished successfully.");
 
   } catch (error) {

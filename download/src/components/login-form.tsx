@@ -24,6 +24,8 @@ import {
 } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { isElectron } from "@/lib/utils";
+import { useWatchlist } from "@/contexts/watchlist-context";
+
 
 // 1. Removed apiSecret from the validation schema
 const formSchema = z.object({
@@ -43,6 +45,7 @@ type LoginFormProps = {
 
 export function LoginForm({ onLoginSuccess }: LoginFormProps) {
   const { toast } = useToast();
+  const { activeBroker } = useWatchlist();
   const [isLoading, setIsLoading] = useState(false);
   const [accessToken, setAccessToken] = useState<string | null>(null);
 
@@ -64,14 +67,45 @@ export function LoginForm({ onLoginSuccess }: LoginFormProps) {
   useEffect(() => {
     const checkCredentials = async () => {
       if (isElectron()) {
-        const savedCredentials = await window.electron.getCredentials();
-        if (savedCredentials) {
-          form.reset(savedCredentials);
+        try {
+          // Fetch credentials specifically for the active broker
+          const savedCredentials = await window.electron.getCredentials(activeBroker);
+
+          if (savedCredentials) {
+            console.log(`[LoginForm] Loaded credentials for ${activeBroker}`);
+            form.reset(savedCredentials);
+          } else {
+            // If no credentials found, check if it's dummy and needs defaults
+            if (activeBroker === 'dummy') {
+              console.log("[LoginForm] Loading Dummy defaults");
+              form.reset({
+                rootFolder: "C:\\Dummy\\Folder",
+                apiKey: "dummy_key",
+                mobileNumber: "0000000000",
+                pin: "0000",
+                toptSecret: "dummy_secret",
+                autoAddSymbols: false
+              });
+            } else {
+              // Reset to empty for other brokers
+              form.reset({
+                rootFolder: "",
+                apiKey: "",
+                mobileNumber: "",
+                pin: "",
+                toptSecret: "",
+                autoAddSymbols: true,
+              });
+            }
+          }
+        } catch (e) {
+          console.error("Failed to load credentials", e);
         }
       }
     };
     checkCredentials();
-  }, [form]);
+  }, [form, activeBroker]);
+
 
   const handleSelectFolder = async () => {
     try {
@@ -95,21 +129,22 @@ export function LoginForm({ onLoginSuccess }: LoginFormProps) {
     setIsLoading(true);
     setAccessToken(null);
     try {
-        if (isElectron()){
-            const response = await window.electron.login(data);
-            console.log("Response from Electron main process:", response);
-            if (response && response.success) {
-              await window.electron.saveCredentials(data);
-              setAccessToken(response.token);
-              toast({
-                title: "Login Successful",
-                description: "Credentials saved.",
-              });
-              onLoginSuccess();
-            } else {
-              throw new Error(response.error || "An unknown error occurred on the server.");
-            }
+      if (isElectron()) {
+        // Send brokerId along with credentials
+        const response = await window.electron.login({ credentials: data, brokerId: activeBroker });
+        console.log("Response from Electron main process:", response);
+        if (response && response.success) {
+          await window.electron.saveCredentials(data);
+          setAccessToken(response.token);
+          toast({
+            title: "Login Successful",
+            description: "Credentials saved.",
+          });
+          onLoginSuccess();
+        } else {
+          throw new Error(response.error || "An unknown error occurred on the server.");
         }
+      }
     } catch (error) {
       toast({
         variant: "destructive",
@@ -125,7 +160,7 @@ export function LoginForm({ onLoginSuccess }: LoginFormProps) {
   return (
     <Card className="w-full max-w-lg border-0 shadow-none">
       <CardHeader>
-        <CardTitle>Upstox Login</CardTitle>
+        <CardTitle>{activeBroker.charAt(0).toUpperCase() + activeBroker.slice(1)} Login</CardTitle>
         <CardDescription>Enter your API credentials to log in.</CardDescription>
       </CardHeader>
       <Form {...form}>
@@ -157,58 +192,84 @@ export function LoginForm({ onLoginSuccess }: LoginFormProps) {
                 </FormItem>
               )}
             />
-            <FormField
-              control={form.control}
-              name="apiKey"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Upstox API key</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Enter your API key" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="mobileNumber"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Mobile Number</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Enter your mobile number" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="pin"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>PIN</FormLabel>
-                  <FormControl>
-                    <Input type="password" placeholder="Enter your PIN" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="toptSecret"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>TOPT Secret</FormLabel>
-                  <FormControl>
-                    <Input type="password" placeholder="Enter your TOPT Secret" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            {/* Dynamic Fields based on Broker */}
+            {activeBroker === 'upstox' && (
+              <>
+                <FormField
+                  control={form.control}
+                  name="apiKey"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Upstox API key</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Enter your API key" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="mobileNumber"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Mobile Number</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Enter your mobile number" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="pin"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>PIN</FormLabel>
+                      <FormControl>
+                        <Input type="password" placeholder="Enter your PIN" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="toptSecret"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>TOPT Secret</FormLabel>
+                      <FormControl>
+                        <Input type="password" placeholder="Enter your TOPT Secret" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </>
+            )}
+
+            {/* Dummy Broker Fields */}
+            {activeBroker === 'dummy' && (
+              <div className="p-4 text-center bg-blue-50 dark:bg-blue-900/20 rounded-md border text-blue-800 dark:text-blue-200">
+                <p className="text-sm">Sandbox Mode</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Click 'Login' to start with simulated data. No credentials required.
+                </p>
+                {/* Hidden input to satisfy validation if needed, or we rely on empty being okay for dummy if schema allows. 
+                    Actually schema defaults requiring strings. Let's fill them with dummy data on submit or allow empty?
+                    Easier to just disable validation or fill dummy data automatically.
+                */}
+              </div>
+            )}
+
+            {/* Placeholder for future brokers */}
+            {activeBroker !== 'upstox' && activeBroker !== 'dummy' && (
+              <div className="p-4 text-center text-muted-foreground bg-muted/20 rounded-md">
+                Configuration for {activeBroker.toUpperCase()} coming soon.
+              </div>
+            )}
           </CardContent>
           <CardFooter className="flex flex-col items-start gap-4">
             <div className="w-full flex flex-col sm:flex-row items-center gap-2">

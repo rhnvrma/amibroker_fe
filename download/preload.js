@@ -3,9 +3,9 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("electron", {
   isElectron: true,
   send: (channel, data) => ipcRenderer.send(channel, data),
-  login: (credentials) => ipcRenderer.invoke("login", credentials),
-  getCredentials: () => ipcRenderer.invoke("get-credentials"),
-  refreshItems: () => ipcRenderer.invoke("refresh-items"),
+  login: (args) => ipcRenderer.invoke("login", args),
+  getCredentials: (brokerId) => ipcRenderer.invoke("get-credentials", brokerId),
+  refreshItems: (brokerId) => ipcRenderer.invoke("refresh-items", brokerId),
   clearStore: () => ipcRenderer.invoke("clear-store"),
   exportWatchlistCsv: (watchlist, filename) => ipcRenderer.invoke("export-watchlist-csv", { watchlist, filename }),
   selectFolder: () => ipcRenderer.invoke('select-folder'),

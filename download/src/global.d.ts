@@ -1,14 +1,14 @@
 import type { Watchlist } from "@/lib/types";
 
-export {};
+export { };
 
 declare global {
   interface Window {
     electron: {
       send: (channel: string, data?: any) => void;
-      login: (credentials: any) => Promise<any>;
-      getCredentials: () => Promise<any>;
-      refreshItems: () => Promise<any>;
+      login: (payload: { credentials: any; brokerId: string }) => Promise<any>;
+      getCredentials: (brokerId?: string) => Promise<any>;
+      refreshItems: (brokerId?: string) => Promise<any>;
       clearStore: () => Promise<any>;
       exportWatchlistCsv: (watchlist: Watchlist, filename: string) => Promise<any>;
       exportWatchlistJson: (watchlist: Watchlist, filename: string) => Promise<any>;

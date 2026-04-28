@@ -11,6 +11,7 @@ if (typeof globalThis !== 'undefined' && !(globalThis as any).packageName) {
 }
 
 import AppHeader from "@/components/app-header";
+import SubscriptionGuard from "@/components/subscription-guard";
 
 export const metadata: Metadata = {
   title: "Watchtower",
@@ -47,6 +48,7 @@ export default function RootLayout({
                   {children}
                 </LoginDialogProvider>
               </AppHeader>
+              <SubscriptionGuard />
             </ClientClerkProvider>
           </WatchlistProvider>
           <Toaster />
